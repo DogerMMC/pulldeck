@@ -1,0 +1,25 @@
+{
+  "name": "pulldeck",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PullDeck — desktop push, daemon execute, web observe. One-command deploy & ops console for small VPS fleets.",
+  "license": "MIT",
+  "packageManager": "pnpm@10.14.0",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "build": "pnpm run -r build",
+    "typecheck": "pnpm run -r typecheck",
+    "test": "pnpm run -r test",
+    "dev:daemon": "pnpm --filter @pulldeck/daemon dev",
+    "dev:web": "pnpm --filter @pulldeck/web dev",
+    "dev:desktop": "pnpm --filter @pulldeck/desktop tauri dev",
+    "start:daemon": "pnpm --filter @pulldeck/daemon start",
+    "clean": "pnpm run -r clean"
+  },
+  "devDependencies": {
+    "@types/node": "^24.3.0",
+    "typescript": "^5.9.2"
+  }
+}

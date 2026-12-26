@@ -1,0 +1,39 @@
+# ---- node / pnpm ----
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+coverage/
+.pnpm-store/
+
+# ---- runtime data ----
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+*.log
+
+# ---- secrets / env ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+master.key
+
+# ---- rust / tauri ----
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/schemas/*.json
+
+# ---- editor / os ----
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# ---- agent session state ----
+.dsh-project-memory/
