@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { validate } from '../validate.js';
 import { z } from 'zod';
 import { ImagePullInput, LogSearchQuery } from '@pulldeck/shared';
 import type { AppContext } from '../../context.js';
@@ -61,7 +61,7 @@ export function registerContainerRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: await context.containers.listImages() });
   });
 
-  app.post('/images/pull', zValidator('json', ImagePullInput), async (c) => {
+  app.post('/images/pull', validate('json', ImagePullInput), async (c) => {
     const input = c.req.valid('json');
     const result = await context.containers.pullImage(input.reference, getPrincipal(c).actor);
     return c.json(result);
@@ -95,7 +95,7 @@ export function registerContainerRoutes(app: Hono, context: AppContext): void {
     return c.json(context.disk.status());
   });
 
-  app.post('/system/disk/cleanup', zValidator('json', z.object({
+  app.post('/system/disk/cleanup', validate('json', z.object({
     kinds: z.array(z.enum(['app_images', 'dangling_images', 'build_cache', 'container_logs', 'backups', 'vacuum', 'all'])).min(1),
     keepVersions: z.number().int().min(1).max(50).optional(),
   })), async (c) => {

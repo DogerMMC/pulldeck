@@ -375,7 +375,10 @@ export class SimulatedDockerRuntime implements DockerRuntime {
     const emit = (text: string) => {
       for (const listener of dataListeners) listener(text);
     };
-    emit(`# simulated exec in ${container.name} (${container.image})\r\n$ ${command}\r\n`);
+    // Emit the banner on the next tick so the caller can attach its data listener first.
+    setTimeout(() => {
+      emit(`# simulated exec in ${container.name} (${container.image})\r\n$ ${command}\r\n`);
+    }, 0);
     return {
       write: (data: string) => {
         const clean = data.replaceAll('\r', '').trim();

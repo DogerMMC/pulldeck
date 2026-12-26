@@ -39,11 +39,11 @@ export function createServer(context: AppContext, options: CreateServerOptions =
 
   // ---------------- WebSocket routes (must be registered before static fallback) ----------------
 
-  app.get('/ws/logs', upgradeWebSocket(() => handlers.logs));
-  app.get('/ws/metrics', upgradeWebSocket(() => handlers.metrics));
-  app.get('/ws/events', upgradeWebSocket(() => handlers.events));
-  app.get('/ws/exec', upgradeWebSocket(() => handlers.exec));
-  app.get('/ws/deploy/:id', upgradeWebSocket(() => handlers.deploy));
+  app.get('/ws/logs', upgradeWebSocket(handlers.logs));
+  app.get('/ws/metrics', upgradeWebSocket(handlers.metrics));
+  app.get('/ws/events', upgradeWebSocket(handlers.events));
+  app.get('/ws/exec', upgradeWebSocket(handlers.exec));
+  app.get('/ws/deploy/:id', upgradeWebSocket(handlers.deploy));
 
   // ---------------- REST API ----------------
 

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { validate } from '../validate.js';
 import {
   ApiTokenCreateInput,
   LoginInput,
@@ -13,7 +13,7 @@ import { newId } from '../../lib/ids.js';
 export function registerAuthRoutes(app: Hono, context: AppContext): void {
   // ---------------- session login ----------------
 
-  app.post('/auth/login', zValidator('json', LoginInput), async (c) => {
+  app.post('/auth/login', validate('json', LoginInput), async (c) => {
     const input = c.req.valid('json');
     const result = context.auth.login(input, c.req.header('user-agent'));
     context.audit.record({
@@ -55,7 +55,7 @@ export function registerAuthRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.auth.listUsers() });
   });
 
-  app.post('/users', authMiddleware(context), zValidator('json', UserCreateInput), (c) => {
+  app.post('/users', authMiddleware(context), validate('json', UserCreateInput), (c) => {
     const principal = getPrincipal(c);
     context.auth.requireAdmin(principal);
     const user = context.auth.createUser(c.req.valid('json'));
@@ -72,7 +72,7 @@ export function registerAuthRoutes(app: Hono, context: AppContext): void {
     return c.json(user, 201);
   });
 
-  app.put('/users/:id', authMiddleware(context), zValidator('json', UserUpdateInput), (c) => {
+  app.put('/users/:id', authMiddleware(context), validate('json', UserUpdateInput), (c) => {
     const principal = getPrincipal(c);
     context.auth.requireAdmin(principal);
     const user = context.auth.updateUser(c.req.param('id'), c.req.valid('json'), principal.userId);
@@ -94,7 +94,7 @@ export function registerAuthRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.auth.listTokens() });
   });
 
-  app.post('/tokens', authMiddleware(context), zValidator('json', ApiTokenCreateInput), (c) => {
+  app.post('/tokens', authMiddleware(context), validate('json', ApiTokenCreateInput), (c) => {
     const principal = getPrincipal(c);
     context.auth.requireAdmin(principal);
     const created = context.auth.createToken(c.req.valid('json'), principal.actor);

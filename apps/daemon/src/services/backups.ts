@@ -91,8 +91,9 @@ export class BackupService {
     const dataDir = path.join(snapshotDir, 'data');
     const app = input.appId ? this.deps.apps.findById(input.appId) : undefined;
     try {
-      fs.mkdirSync(dataDir, { recursive: true });
+      // Resolve the previous snapshot BEFORE creating the new directory, otherwise it finds itself.
       const previous = this.latestSnapshotDir(volumeDir);
+      fs.mkdirSync(dataDir, { recursive: true });
       await this.copyWithHardlinks(previous, dataDir, volume);
       const size = directorySize(dataDir);
       fs.writeFileSync(
@@ -142,9 +143,10 @@ export class BackupService {
   }
 
   private async copyWithHardlinks(previousDir: string | undefined, targetDir: string, volume: string): Promise<void> {
+    const previousData = previousDir ? path.join(previousDir, 'data') : undefined;
     if (path.isAbsolute(volume)) {
       // Bind mount: copy from the host path with hardlink reuse where possible.
-      await copyTree(volume, targetDir, previousDir);
+      await copyTree(volume, targetDir, previousData);
       return;
     }
     // Named docker volume: export through a helper container into the snapshot dir.
@@ -163,8 +165,8 @@ export class BackupService {
     ];
     await runCommand('docker', args, 300_000);
     // Hardlink-optimise: replace identical files with hardlinks to the previous snapshot.
-    if (previousDir && fs.existsSync(previousDir)) {
-      hardlinkIdentical(previousDir, targetDir);
+    if (previousData && fs.existsSync(previousData)) {
+      hardlinkIdentical(previousData, targetDir);
     }
   }
 
@@ -197,7 +199,7 @@ export class BackupService {
     if (!fs.existsSync(volumeDir)) return undefined;
     const dirs = fs
       .readdirSync(volumeDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name !== 'latest')
+      .filter((entry) => entry.isDirectory() && entry.name !== 'latest' && fs.existsSync(path.join(volumeDir, entry.name, 'manifest.json')))
       .map((entry) => entry.name)
       .sort();
     const last = dirs.at(-1);

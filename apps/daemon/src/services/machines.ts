@@ -150,7 +150,7 @@ export class MachineService {
     const startedAt = Date.now();
     const checkedAt = new Date().toISOString();
     const base = machine.address.replace(/\/$/, '');
-    const path = machine.healthPath ?? '/health';
+    const path = machine.healthPath ?? '/api/v1/health';
     const token = this.tokenFor(machine.id);
     try {
       const response = await fetch(`${base}${path}`, {

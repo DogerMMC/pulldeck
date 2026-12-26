@@ -106,12 +106,22 @@ describe('HTTP API', () => {
     expect(body.digest).toMatch(/^sha256:/);
     expect(body.logs.length).toBeGreaterThan(3);
 
+    // Second deploy creates a rollback target distinct from the latest one.
+    const second = await api(`/api/v1/apps/${app.id}/deploy`, {
+      method: 'POST',
+      body: JSON.stringify({ commit: 'fedcba0987654321', rebuild: false, skipHealthcheck: false }),
+    });
+    expect(second.status).toBe(202);
+    await context.deploy.drain();
+
     const rollback = await api(`/api/v1/apps/${app.id}/rollback`, { method: 'POST', body: JSON.stringify({}) });
     expect(rollback.status).toBe(202);
     await context.deploy.drain();
     const deployments = await api(`/api/v1/deployments?appId=${app.id}`);
-    const items = ((await deployments.json()) as { items: Array<{ trigger: string; state: string }> }).items;
-    expect(items.some((item) => item.trigger === 'rollback' && item.state === 'success')).toBe(true);
+    const items = ((await deployments.json()) as { items: Array<{ trigger: string; state: string; imageRef?: string }> }).items;
+    const rolledBack = items.find((item) => item.trigger === 'rollback');
+    expect(rolledBack?.state).toBe('success');
+    expect(rolledBack?.imageRef).toContain('abcdef12');
   });
 
   it('manages machines with write-only tokens and health probes', async () => {

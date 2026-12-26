@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { validate } from '../validate.js';
 import { MachineInput, MachineUpdateInput, MachineGroupInput } from '@pulldeck/shared';
 import type { AppContext } from '../../context.js';
 import { getPrincipal } from '../auth-middleware.js';
@@ -15,12 +15,12 @@ export function registerMachineRoutes(app: Hono, context: AppContext): void {
     return c.json(context.machines.get(c.req.param('id')));
   });
 
-  app.post('/machines', zValidator('json', MachineInput), (c) => {
+  app.post('/machines', validate('json', MachineInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.machines.create(c.req.valid('json'), principal.actor), 201);
   });
 
-  app.put('/machines/:id', zValidator('json', MachineUpdateInput), (c) => {
+  app.put('/machines/:id', validate('json', MachineUpdateInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.machines.update(c.req.param('id'), c.req.valid('json'), principal.actor));
   });
@@ -57,12 +57,12 @@ export function registerMachineRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.machines.listGroups() });
   });
 
-  app.post('/machine-groups', zValidator('json', MachineGroupInput), (c) => {
+  app.post('/machine-groups', validate('json', MachineGroupInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.machines.createGroup(c.req.valid('json'), principal.actor), 201);
   });
 
-  app.put('/machine-groups/:id', zValidator('json', MachineGroupInput), (c) => {
+  app.put('/machine-groups/:id', validate('json', MachineGroupInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.machines.updateGroup(c.req.param('id'), c.req.valid('json'), principal.actor));
   });

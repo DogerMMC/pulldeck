@@ -9,7 +9,7 @@ import { apiNotFound, handleError } from './errors.js';
 import { authMiddleware, writeGuard } from './auth-middleware.js';
 import { auditMiddleware } from './audit-middleware.js';
 import { registerAuthRoutes } from './routes/auth.js';
-import { registerAppRoutes } from './routes/apps.js';
+import { registerAppRoutes, registerRuntimeConfigRoutes, registerWebhookRoutes } from './routes/apps.js';
 import { registerMachineRoutes } from './routes/machines.js';
 import { registerContainerRoutes } from './routes/containers.js';
 import { registerConfigRoutes } from './routes/config.js';
@@ -39,7 +39,7 @@ export function createApiRouter(context: AppContext): Hono {
   const publicRoutes = new Hono();
   publicRoutes.get('/health', (c) => {
     const body: HealthResponse = {
-      status: context.docker.mode === 'docker' ? 'ok' : 'degraded',
+      status: 'ok',
       version: context.env.version,
       time: new Date().toISOString(),
       uptimeSeconds: Math.round((Date.now() - context.startedAt) / 1000),
@@ -48,8 +48,11 @@ export function createApiRouter(context: AppContext): Hono {
     };
     return c.json(body);
   });
+  // Alias used as the default machine probe path.
+  publicRoutes.get('/healthz', (c) => c.redirect('/api/v1/health', 307));
   registerAuthRoutes(publicRoutes, context);
-  registerAppRoutes(publicRoutes, context);
+  registerWebhookRoutes(publicRoutes, context);
+  registerRuntimeConfigRoutes(publicRoutes, context);
   api.route('/', publicRoutes);
 
   // ---------------- secured router ----------------
@@ -58,6 +61,7 @@ export function createApiRouter(context: AppContext): Hono {
   secured.use('*', authMiddleware(context));
   secured.use('*', writeGuard(context));
   secured.use('*', auditMiddleware(context));
+  registerAppRoutes(secured, context);
   registerMachineRoutes(secured, context);
   registerContainerRoutes(secured, context);
   registerConfigRoutes(secured, context);

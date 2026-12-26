@@ -303,6 +303,8 @@ CREATE TABLE IF NOT EXISTS notification_channels (
   type TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1,
   config TEXT NOT NULL DEFAULT '{}',
+  last_test_at TEXT,
+  last_test_status TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

@@ -46,14 +46,14 @@ const DEFAULT_AUTO_PULL: AutoPullOptions = { enabled: false, intervalSeconds: 12
 function toAppConfig(row: AppRow): AppConfig {
   const build = { ...DEFAULT_BUILD, ...parseJson<Partial<BuildOptions>>(row.build, {}) };
   const healthCheck = { ...DEFAULT_HEALTH, ...parseJson<Partial<HealthCheck>>(row.health_check, {}) };
-  const autoPullRaw = parseJson<Partial<AutoPullOptions>>(row.auto_pull, {});
+  const autoPullRaw = parseJson<Partial<AutoPullOptions> & { webhook?: { secretCipher?: string } }>(row.auto_pull, {});
   const autoPull: AutoPullOptions = {
     enabled: autoPullRaw.enabled ?? false,
     intervalSeconds: autoPullRaw.intervalSeconds ?? 120,
     webhook: {
       enabled: autoPullRaw.webhook?.enabled ?? false,
       ...(autoPullRaw.webhook?.branchFilter ? { branchFilter: autoPullRaw.webhook.branchFilter } : {}),
-      ...(autoPullRaw.webhook?.hasSecret ? { hasSecret: true } : {}),
+      ...(autoPullRaw.webhook?.hasSecret || autoPullRaw.webhook?.secretCipher ? { hasSecret: true } : {}),
     },
   };
   const app: AppConfig = {

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { validate } from '../validate.js';
 import { z } from 'zod';
 import {
   AlertRuleInput,
@@ -35,12 +35,12 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.alerts.listRules() });
   });
 
-  app.post('/alerts/rules', zValidator('json', AlertRuleInput), (c) => {
+  app.post('/alerts/rules', validate('json', AlertRuleInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.alerts.createRule(c.req.valid('json'), principal.actor), 201);
   });
 
-  app.put('/alerts/rules/:id', zValidator('json', AlertRuleInput), (c) => {
+  app.put('/alerts/rules/:id', validate('json', AlertRuleInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.alerts.updateRule(c.req.param('id'), c.req.valid('json'), principal.actor));
   });
@@ -51,7 +51,7 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json({ ok: true, id: c.req.param('id') });
   });
 
-  app.post('/alerts/rules/:id/test', zValidator('json', z.object({ value: z.number() })), (c) => {
+  app.post('/alerts/rules/:id/test', validate('json', z.object({ value: z.number() })), (c) => {
     const rule = context.repos.alerts.findRule(c.req.param('id'));
     if (!rule) throw notFound('alert rule', c.req.param('id'));
     return c.json(context.alerts.testRule(rule, c.req.valid('json').value));
@@ -73,12 +73,12 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.alerts.listChannels() });
   });
 
-  app.post('/alerts/channels', zValidator('json', NotificationChannelInput), (c) => {
+  app.post('/alerts/channels', validate('json', NotificationChannelInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.alerts.createChannel(c.req.valid('json'), principal.actor), 201);
   });
 
-  app.put('/alerts/channels/:id', zValidator('json', NotificationChannelInput), (c) => {
+  app.put('/alerts/channels/:id', validate('json', NotificationChannelInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.alerts.updateChannel(c.req.param('id'), c.req.valid('json'), principal.actor));
   });
@@ -130,11 +130,11 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.disk.listTasks() });
   });
 
-  app.post('/disk/tasks', zValidator('json', DiskCleanupTaskInput), (c) => {
+  app.post('/disk/tasks', validate('json', DiskCleanupTaskInput), (c) => {
     return c.json(context.disk.createTask(c.req.valid('json')), 201);
   });
 
-  app.put('/disk/tasks/:id', zValidator('json', DiskCleanupTaskInput), (c) => {
+  app.put('/disk/tasks/:id', validate('json', DiskCleanupTaskInput), (c) => {
     return c.json(context.disk.updateTask(c.req.param('id'), c.req.valid('json')));
   });
 
@@ -147,7 +147,7 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.disk.listRuns(Number(c.req.query('limit') ?? 50)) });
   });
 
-  app.post('/disk/run', zValidator('json', z.object({
+  app.post('/disk/run', validate('json', z.object({
     kinds: z.array(z.enum(['app_images', 'dangling_images', 'build_cache', 'container_logs', 'backups', 'vacuum', 'all'])).min(1),
     keepVersions: z.number().int().min(1).max(50).optional(),
   })), async (c) => {
@@ -161,12 +161,12 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.backups.list(c.req.query('volume')) });
   });
 
-  app.post('/backups', zValidator('json', BackupRunInput), async (c) => {
+  app.post('/backups', validate('json', BackupRunInput), async (c) => {
     const input = c.req.valid('json');
     return c.json(await context.backups.backupVolume(input), 201);
   });
 
-  app.post('/backups/restore', zValidator('json', BackupRestoreInput), async (c) => {
+  app.post('/backups/restore', validate('json', BackupRestoreInput), async (c) => {
     const input = c.req.valid('json');
     return c.json(await context.backups.restore(input));
   });
@@ -180,11 +180,11 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.backups.listPolicies() });
   });
 
-  app.post('/backup-policies', zValidator('json', BackupPolicyInput), (c) => {
+  app.post('/backup-policies', validate('json', BackupPolicyInput), (c) => {
     return c.json(context.backups.createPolicy(c.req.valid('json')), 201);
   });
 
-  app.put('/backup-policies/:id', zValidator('json', BackupPolicyInput), (c) => {
+  app.put('/backup-policies/:id', validate('json', BackupPolicyInput), (c) => {
     return c.json(context.backups.updatePolicy(c.req.param('id'), c.req.valid('json')));
   });
 
@@ -199,11 +199,11 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.backups.listJobs() });
   });
 
-  app.post('/jobs', zValidator('json', ScheduledJobInput), (c) => {
+  app.post('/jobs', validate('json', ScheduledJobInput), (c) => {
     return c.json(context.backups.createJob(c.req.valid('json')), 201);
   });
 
-  app.put('/jobs/:id', zValidator('json', ScheduledJobInput), (c) => {
+  app.put('/jobs/:id', validate('json', ScheduledJobInput), (c) => {
     return c.json(context.backups.updateJob(c.req.param('id'), c.req.valid('json')));
   });
 
@@ -241,7 +241,7 @@ export function registerOpsRoutes(app: Hono, context: AppContext): void {
     return c.json(context.settings.get());
   });
 
-  app.put('/settings', zValidator('json', DaemonSettingsUpdate), (c) => {
+  app.put('/settings', validate('json', DaemonSettingsUpdate), (c) => {
     return c.json(context.settings.update(c.req.valid('json')));
   });
 

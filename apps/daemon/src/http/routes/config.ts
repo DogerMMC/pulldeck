@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { validate } from '../validate.js';
 import { z } from 'zod';
 import {
   ConfigGroupInput,
@@ -16,7 +16,7 @@ export function registerConfigRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.config.listVariables() });
   });
 
-  app.put('/config/variables', zValidator('json', ConfigVariableInput), (c) => {
+  app.put('/config/variables', validate('json', ConfigVariableInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.config.upsertVariable(c.req.valid('json'), principal.actor));
   });
@@ -33,7 +33,7 @@ export function registerConfigRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.config.listSecrets() });
   });
 
-  app.put('/config/secrets', zValidator('json', ConfigSecretInput), (c) => {
+  app.put('/config/secrets', validate('json', ConfigSecretInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.config.setSecret(c.req.valid('json'), principal.actor));
   });
@@ -42,7 +42,7 @@ export function registerConfigRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.config.listSecretVersions(c.req.param('id')) });
   });
 
-  app.post('/config/secrets/:id/rollback', zValidator('json', z.object({ version: z.number().int().min(1) })), (c) => {
+  app.post('/config/secrets/:id/rollback', validate('json', z.object({ version: z.number().int().min(1) })), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.config.rollbackSecret(c.req.param('id'), c.req.valid('json').version, principal.actor));
   });
@@ -59,12 +59,12 @@ export function registerConfigRoutes(app: Hono, context: AppContext): void {
     return c.json({ items: context.config.listGroups() });
   });
 
-  app.post('/config/groups', zValidator('json', ConfigGroupInput), (c) => {
+  app.post('/config/groups', validate('json', ConfigGroupInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.config.createGroup(c.req.valid('json'), principal.actor), 201);
   });
 
-  app.put('/config/groups/:id', zValidator('json', ConfigGroupInput), (c) => {
+  app.put('/config/groups/:id', validate('json', ConfigGroupInput), (c) => {
     const principal = getPrincipal(c);
     return c.json(context.config.updateGroup(c.req.param('id'), c.req.valid('json'), principal.actor));
   });
