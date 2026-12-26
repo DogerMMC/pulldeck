@@ -13,28 +13,26 @@ import { createContext } from '../src/context.js';
  * the deploy state machine, health gate, log quota, rollback and container removal.
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
-const fixtureDir = path.resolve(here, '../../../fixtures/demo-app');
-if (!fs.existsSync(path.join(fixtureDir, 'Dockerfile'))) {
-  console.error(`fixture not found: ${fixtureDir}`);
+const fixtureSource = path.resolve(here, '../../../fixtures/demo-app');
+if (!fs.existsSync(path.join(fixtureSource, 'Dockerfile'))) {
+  console.error(`fixture not found: ${fixtureSource}`);
   process.exit(2);
 }
 
-// The fixture is a real git repository (build mode clones the branch), so initialise
-// it on first run and commit any changes to the demo app files.
+// Build mode clones the branch from a git repository. In a fresh clone of this monorepo
+// the fixture is just a directory inside the parent repo, so copy it to a temp dir and
+// initialise a standalone repository (works in CI and on dev machines alike).
 const { simpleGit } = await import('simple-git');
+const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulldeck-fixture-'));
+for (const file of fs.readdirSync(fixtureSource)) {
+  fs.copyFileSync(path.join(fixtureSource, file), path.join(fixtureDir, file));
+}
 const fixtureGit = simpleGit(fixtureDir);
-if (!(await fixtureGit.checkIsRepo())) {
-  await fixtureGit.init();
-  await fixtureGit.addConfig('user.email', 'ci@pulldeck.local');
-  await fixtureGit.addConfig('user.name', 'PullDeck CI');
-  await fixtureGit.add('.');
-  await fixtureGit.commit('chore(fixtures): demo app');
-}
-const fixtureStatus = await fixtureGit.status();
-if (fixtureStatus.files.length > 0) {
-  await fixtureGit.add('.');
-  await fixtureGit.commit('chore(fixtures): update demo app');
-}
+await fixtureGit.init();
+await fixtureGit.addConfig('user.email', 'ci@pulldeck.local');
+await fixtureGit.addConfig('user.name', 'PullDeck CI');
+await fixtureGit.add('.');
+await fixtureGit.commit('chore(fixtures): demo app');
 const fixtureBranch = (await fixtureGit.branch()).current;
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pulldeck-real-'));
@@ -154,6 +152,7 @@ for (const image of await docker.listImages()) {
 }
 await context.shutdown({ silent: true });
 fs.rmSync(dataDir, { recursive: true, force: true });
+fs.rmSync(fixtureDir, { recursive: true, force: true });
 
 const failed = results.filter((result) => !result.ok);
 console.log(`\n${results.length - failed.length}/${results.length} real-docker checks passed`);
