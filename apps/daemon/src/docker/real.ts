@@ -1,5 +1,6 @@
 import Docker from 'dockerode';
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import type { Logger } from 'pino';
 import type {
   ContainerDetail,
@@ -517,15 +518,24 @@ export class DockerodeRuntime implements DockerRuntime {
   }
 
   async buildImage(request: BuildRequest, onLog?: (line: string) => void): Promise<{ digest: string }> {
-    const args = ['build', '-f', request.dockerfile, '-t', request.tag];
+    // `-f` is resolved against the CLI cwd, so always pass an absolute Dockerfile path.
+    const dockerfile = path.isAbsolute(request.dockerfile)
+      ? request.dockerfile
+      : path.join(request.contextDir, request.dockerfile);
+    const args = ['build', '-f', dockerfile, '-t', request.tag];
     if (request.target) args.push('--target', request.target);
     for (const [key, value] of Object.entries(request.args ?? {})) args.push('--build-arg', `${key}=${value}`);
     args.push(request.contextDir);
+    const tail: string[] = [];
     await new Promise<void>((resolve, reject) => {
       const child = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] });
       const emit = (chunk: Buffer) => {
         for (const line of chunk.toString('utf8').split('\n')) {
-          if (line.trim()) onLog?.(line.trimEnd());
+          const text = line.trimEnd();
+          if (!text) continue;
+          onLog?.(text);
+          tail.push(text);
+          if (tail.length > 20) tail.shift();
         }
       };
       child.stdout.on('data', emit);
@@ -533,7 +543,7 @@ export class DockerodeRuntime implements DockerRuntime {
       child.on('error', reject);
       child.on('close', (code) => {
         if (code === 0) resolve();
-        else reject(new Error(`docker build exited with code ${code}`));
+        else reject(new Error(`docker build exited with code ${code}: ${tail.slice(-5).join(' | ')}`));
       });
     });
     const inspected = await this.inspectImage(request.tag);
