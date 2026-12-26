@@ -85,14 +85,16 @@ export class BackupService {
     this.inflight.add(lockKey);
     const id = newId('bk');
     const createdAt = nowIso();
-    const stamp = createdAt.replaceAll(/[:.]/g, '-');
+    // Snapshot directory names are timestamp based; add a short random suffix so two
+    // backups started in the same millisecond never collide.
+    const stamp = `${createdAt.replaceAll(/[:.]/g, '-')}-${id.slice(-6)}`;
     const volumeDir = path.join(this.rootDir, safeName(volume));
     const snapshotDir = path.join(volumeDir, stamp);
     const dataDir = path.join(snapshotDir, 'data');
     const app = input.appId ? this.deps.apps.findById(input.appId) : undefined;
     try {
       // Resolve the previous snapshot BEFORE creating the new directory, otherwise it finds itself.
-      const previous = this.latestSnapshotDir(volumeDir);
+      const previous = this.latestSnapshotDir(volumeDir, snapshotDir);
       fs.mkdirSync(dataDir, { recursive: true });
       await this.copyWithHardlinks(previous, dataDir, volume);
       const size = directorySize(dataDir);
@@ -195,11 +197,18 @@ export class BackupService {
     this.updateLatestLink(path.dirname(backup.path), this.latestSnapshotDir(path.dirname(backup.path)));
   }
 
-  private latestSnapshotDir(volumeDir: string): string | undefined {
+  private latestSnapshotDir(volumeDir: string, excludeDir?: string): string | undefined {
     if (!fs.existsSync(volumeDir)) return undefined;
+    const exclude = excludeDir ? path.basename(excludeDir) : undefined;
     const dirs = fs
       .readdirSync(volumeDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name !== 'latest' && fs.existsSync(path.join(volumeDir, entry.name, 'manifest.json')))
+      .filter(
+        (entry) =>
+          entry.isDirectory() &&
+          entry.name !== 'latest' &&
+          entry.name !== exclude &&
+          fs.existsSync(path.join(volumeDir, entry.name, 'manifest.json')),
+      )
       .map((entry) => entry.name)
       .sort();
     const last = dirs.at(-1);
