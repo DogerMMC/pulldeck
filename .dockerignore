@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.github
+.dsh-project-memory
+data
+logs
+*.log
+*.db
+*.db-wal
+*.db-shm
+apps/desktop/src-tauri/target
+.env
+.env.*
+!.env.example

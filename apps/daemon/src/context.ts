@@ -142,7 +142,16 @@ export async function createContext(options: CreateContextOptions = {}): Promise
 
   const docker = options.docker ?? (await createDockerRuntime(env, logger));
 
-  const proxy = new CaddyService({ logger, settings, routes: repos.routes, apps: repos.apps, dataDir: env.dataDir });
+  const proxy = new CaddyService({
+    logger,
+    settings,
+    routes: repos.routes,
+    apps: repos.apps,
+    dataDir: env.dataDir,
+    upstreamHost: env.probeHost,
+    ...(env.consoleDomain ? { consoleDomain: env.consoleDomain } : {}),
+    ...(env.consoleUpstream ? { consoleUpstream: env.consoleUpstream } : {}),
+  });
 
   const appService = new AppService({
     apps: repos.apps,

@@ -1,0 +1,97 @@
+# PullDeck DoD (Docker-outside-of-Docker) production compose.
+# PullDeck runs as a container, mounts the host docker socket and manages
+# sibling containers on the same machine. It does NOT run Docker-in-Docker.
+#
+# Usage on the server:
+#   cp .env.dod.example .env && edit .env
+#   docker compose -f docker-compose.dod.yml --env-file .env up -d
+#
+# Optional: put Caddy in front for automatic HTTPS.
+#   docker compose -f docker-compose.dod.yml --env-file .env --profile caddy up -d
+services:
+  pulldeck:
+    image: ${PULLDECK_IMAGE:-ghcr.io/dogermmc/pulldeck:latest}
+    container_name: pulldeck
+    restart: unless-stopped
+    pull_policy: always
+    environment:
+      PULLDECK_DATA_DIR: /data
+      PULLDECK_HOST: 0.0.0.0
+      PULLDECK_PORT: 8787
+      PULLDECK_PUBLIC_URL: ${PULLDECK_PUBLIC_URL:-http://localhost:8787}
+      PULLDECK_TOKEN_SECRET: ${PULLDECK_TOKEN_SECRET:?set PULLDECK_TOKEN_SECRET in .env}
+      PULLDECK_MASTER_KEY: ${PULLDECK_MASTER_KEY:-}
+      PULLDECK_ADMIN_USERNAME: ${PULLDECK_ADMIN_USERNAME:-admin}
+      PULLDECK_ADMIN_PASSWORD: ${PULLDECK_ADMIN_PASSWORD:?set PULLDECK_ADMIN_PASSWORD in .env}
+      PULLDECK_LOG_LEVEL: ${PULLDECK_LOG_LEVEL:-info}
+      PULLDECK_DOCKER_MODE: docker
+      PULLDECK_DOCKER_HOST: unix:///var/run/docker.sock
+      # Host gateway: health probes hit the published host port of sibling containers,
+      # and Caddy upstreams point at host.docker.internal:<allocated port>.
+      PULLDECK_PROBE_HOST: ${PULLDECK_PROBE_HOST:-host.docker.internal}
+      PULLDECK_CONSOLE_DOMAIN: ${PULLDECK_CONSOLE_DOMAIN:-}
+      PULLDECK_CONSOLE_UPSTREAM: ${PULLDECK_CONSOLE_UPSTREAM:-host.docker.internal:8787}
+      CADDY_ADMIN_URL: ${CADDY_ADMIN_URL:-http://caddy:2019}
+    ports:
+      - "${PULLDECK_BIND:-127.0.0.1}:${PULLDECK_PORT:-8787}:8787"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - pulldeck-data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 512m
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 5
+
+  # Optional reverse proxy + automatic HTTPS (roadmap 2.5). Enable with --profile caddy.
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: pulldeck-caddy
+    restart: unless-stopped
+    profiles: ["caddy"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - pulldeck-caddy-data:/data
+      - pulldeck-caddy-config:/config
+    command:
+      - caddy
+      - run
+      - --config
+      - /etc/caddy/caddy.json
+      - --adapter
+      - json
+    # The daemon rewrites this config through the Caddy Admin API on :2019.
+    # A minimal bootstrap config is provided; routes are replaced by POST /load.
+    configs:
+      - source: caddy_bootstrap
+        target: /etc/caddy/caddy.json
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+configs:
+  caddy_bootstrap:
+    content: |
+      {
+        "admin": { "listen": "0.0.0.0:2019" },
+        "apps": { "http": { "servers": { "bootstrap": { "listen": [":80"], "routes": [] } } } }
+      }
+
+volumes:
+  pulldeck-data:
+  pulldeck-caddy-data:
+  pulldeck-caddy-config:

@@ -9,6 +9,8 @@ export interface HealthcheckContext {
   containerPort: number;
   /** Container id/name, used for the `command` probe type. */
   containerId?: string;
+  /** Host to probe; defaults to 127.0.0.1 (override for Docker-on-Docker / remote daemons). */
+  probeHost?: string;
   /** Runs a command inside the container (used when type=command). */
   execCommand?: (containerId: string, command: string) => Promise<{ exitCode: number | null; output: string }>;
 }
@@ -88,7 +90,7 @@ export async function runHealthcheck(
     log(`healthcheck: waiting start period ${config.startPeriodMs}ms`);
     await sleep(config.startPeriodMs);
   }
-  const host = '127.0.0.1';
+  const host = context.probeHost ?? '127.0.0.1';
   const port = config.port ?? context.containerPort;
   let attempts = 0;
   let lastMessage = 'not started';

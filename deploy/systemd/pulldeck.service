@@ -1,0 +1,34 @@
+[Unit]
+Description=PullDeck daemon (deployment & ops console)
+Documentation=https://github.com/DogerMMC/pulldeck
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=pulldeck
+Group=docker
+WorkingDirectory=/opt/pulldeck
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/pulldeck/pulldeck.env
+ExecStart=/usr/bin/node /opt/pulldeck/apps/daemon/dist/index.js
+# Graceful shutdown: SIGTERM → stop timers → drain deployments → close DB
+KillSignal=SIGTERM
+TimeoutStopSec=30
+# Crash recovery (roadmap 2.9): always restart, with a sane backoff
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/pulldeck /var/log/pulldeck
+# Low-memory target: the daemon should stay around 50–70MB
+MemoryHigh=256M
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,60 @@
+# syntax=docker/dockerfile:1.7
+# PullDeck all-in-one image: daemon + web panel.
+# The container mounts the host docker socket (Docker-outside-of-Docker) and
+# manages sibling containers on the same machine.
+
+# ---------- stage 1: build ----------
+FROM node:22-alpine AS build
+WORKDIR /src
+
+RUN corepack enable
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/daemon/package.json apps/daemon/
+COPY apps/web/package.json apps/web/
+COPY apps/desktop/package.json apps/desktop/
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+COPY tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/daemon ./apps/daemon
+COPY apps/web ./apps/web
+COPY fixtures ./fixtures
+
+RUN pnpm --filter @pulldeck/shared build \
+ && pnpm --filter @pulldeck/daemon build \
+ && pnpm --filter @pulldeck/web build
+
+# ---------- stage 2: runtime ----------
+FROM node:22-alpine AS runtime
+WORKDIR /app
+
+# docker CLI: build / push / volume backup helper containers run through it
+RUN apk add --no-cache docker-cli docker-cli-buildx tini
+
+ENV NODE_ENV=production \
+    PULLDECK_DATA_DIR=/data \
+    PULLDECK_HOST=0.0.0.0 \
+    PULLDECK_PORT=8787 \
+    PULLDECK_DOCKER_MODE=docker \
+    PULLDECK_LOG_DIR=/data/logs \
+    PULLDECK_WEB_DIST=/app/apps/web/dist
+
+COPY --from=build /src /app
+
+# Drop dev dependencies (keeps better-sqlite3, hono, dockerode, …). Same base image → ABI matches.
+RUN cd /app && corepack enable && pnpm install --prod --frozen-lockfile --ignore-scripts \
+ && node -e "require('better-sqlite3'); console.log('better-sqlite3 ok')"
+
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/pulldeck-entrypoint
+
+RUN mkdir -p /data
+
+EXPOSE 8787
+VOLUME ["/data"]
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=5 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PULLDECK_PORT||8787)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/pulldeck-entrypoint"]
+CMD ["node", "/app/apps/daemon/dist/index.js"]

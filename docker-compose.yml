@@ -1,0 +1,58 @@
+services:
+  pulldeck:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${PULLDECK_IMAGE:-ghcr.io/dogermmc/pulldeck:latest}
+    container_name: pulldeck
+    restart: unless-stopped
+    ports:
+      - "${PULLDECK_PORT:-8787}:8787"
+    environment:
+      PULLDECK_DATA_DIR: /data
+      PULLDECK_HOST: 0.0.0.0
+      PULLDECK_PORT: 8787
+      # Public base URL of this daemon (used for app URLs / docs)
+      PULLDECK_PUBLIC_URL: ${PULLDECK_PUBLIC_URL:-http://localhost:8787}
+      # Desktop/CLI bearer token signing secret (generate: openssl rand -hex 32)
+      PULLDECK_TOKEN_SECRET: ${PULLDECK_TOKEN_SECRET:-}
+      # Optional: AES-256-GCM master key; if empty it is generated at /data/master.key
+      PULLDECK_MASTER_KEY: ${PULLDECK_MASTER_KEY:-}
+      PULLDECK_ADMIN_USERNAME: ${PULLDECK_ADMIN_USERNAME:-admin}
+      PULLDECK_ADMIN_PASSWORD: ${PULLDECK_ADMIN_PASSWORD:-change-me-now}
+      PULLDECK_LOG_LEVEL: ${PULLDECK_LOG_LEVEL:-info}
+      # DoD: the daemon manages sibling containers on the same Docker engine.
+      PULLDECK_DOCKER_MODE: docker
+      PULLDECK_DOCKER_HOST: unix:///var/run/docker.sock
+      # Health probes / Caddy upstreams must dial the host, not the container's loopback.
+      PULLDECK_PROBE_HOST: ${PULLDECK_PROBE_HOST:-host.docker.internal}
+      # Optional console domain behind Caddy (leave empty to disable)
+      PULLDECK_CONSOLE_DOMAIN: ${PULLDECK_CONSOLE_DOMAIN:-}
+      PULLDECK_CONSOLE_UPSTREAM: ${PULLDECK_CONSOLE_UPSTREAM:-host.docker.internal:8787}
+      CADDY_ADMIN_URL: ${CADDY_ADMIN_URL:-}
+    volumes:
+      # DoD core: control the host Docker engine
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Persistent data (SQLite, master.key, logs, backups, cloned repos)
+      - pulldeck-data:/data
+      # Apps using bind mounts under /data/volumes are visible here too
+      - pulldeck-volumes:/data/volumes
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Keep the daemon light: the roadmap targets 50–70MB steady state.
+    mem_limit: 512m
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 5
+
+volumes:
+  pulldeck-data:
+  pulldeck-volumes:

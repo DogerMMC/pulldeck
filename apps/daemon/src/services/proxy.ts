@@ -14,13 +14,19 @@ export interface CaddyServiceDeps {
   routes: RouteRepository;
   apps: AppRepository;
   dataDir: string;
+  /** Host Caddy should dial for app upstreams. Defaults to 127.0.0.1; use host.docker.internal in DoD. */
+  upstreamHost?: string;
+  /** Domain for the console itself (web panel); empty = not proxied by Caddy. */
+  consoleDomain?: string;
+  /** Upstream for the console domain, e.g. `host.docker.internal:8787`. */
+  consoleUpstream?: string;
 }
 
 interface DesiredRoute {
   host: string;
   path: string;
   upstream: string;
-  appId: string;
+  appId?: string;
   tls: boolean;
 }
 
@@ -84,9 +90,17 @@ export class CaddyService implements ProxySyncer {
 
   // ---------------------------------------------------------------- desired state
 
+  private upstreamHost(): string {
+    return this.deps.upstreamHost ?? '127.0.0.1';
+  }
+
   private desiredRoutes(): DesiredRoute[] {
     const allocations = this.deps.apps.allocatedPorts();
     const out: DesiredRoute[] = [];
+    // Console itself (optional): the web panel behind the same Caddy instance.
+    if (this.deps.consoleDomain && this.deps.consoleUpstream) {
+      out.push({ host: this.deps.consoleDomain, path: '/', upstream: this.deps.consoleUpstream, tls: true });
+    }
     for (const app of this.deps.apps.list()) {
       if (!app.enabled || app.domains.length === 0) continue;
       const port = app.portMode === 'fixed' && app.hostPort ? app.hostPort : allocations.get(app.id);
@@ -95,7 +109,7 @@ export class CaddyService implements ProxySyncer {
         out.push({
           host: domain.host,
           path: domain.path || '/',
-          upstream: `127.0.0.1:${port}`,
+          upstream: `${this.upstreamHost()}:${port}`,
           appId: app.id,
           tls: domain.tls,
         });
@@ -154,7 +168,7 @@ export class CaddyService implements ProxySyncer {
       this.deps.routes.upsert({
         host: domain.host,
         path: routePath,
-        upstream: `127.0.0.1:${hostPort}`,
+        upstream: `${this.upstreamHost()}:${hostPort}`,
         appId: app.id,
         tls: domain.tls,
         status: this.mode === 'managed' ? 'active' : 'pending',

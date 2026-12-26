@@ -329,6 +329,7 @@ export class DeployEngine {
           hostPort,
           containerPort: app.containerPort,
           containerId: created.id,
+          probeHost: this.deps.env.probeHost,
           execCommand: async (containerId, command) => {
             const exec = await this.deps.docker.openExec(containerId, command, 120, 30);
             let output = '';

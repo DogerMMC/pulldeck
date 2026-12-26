@@ -21,6 +21,13 @@ export interface DaemonEnv {
   logRetainDays: number;
   logMaxSize: string;
   caddyAdminUrl?: string;
+  /** Host used by health probes and as the Caddy upstream host. Defaults to 127.0.0.1.
+   *  For Docker-on-Docker set this to the host gateway (e.g. host.docker.internal). */
+  probeHost: string;
+  /** Domain for the web console behind Caddy (empty = not proxied). */
+  consoleDomain?: string;
+  /** Upstream for the console domain, e.g. `host.docker.internal:8787`. */
+  consoleUpstream?: string;
   dockerMode: DockerMode;
   dockerSocket?: string;
   /** `tcp://host:port` or `unix:///path`; takes precedence over dockerSocket. */
@@ -101,6 +108,9 @@ export function loadEnv(overrides: Partial<DaemonEnv> = {}): DaemonEnv {
     logRetainDays: readNumber('PULLDECK_LOG_RETAIN_DAYS', 7),
     logMaxSize: readString('PULLDECK_LOG_MAX_SIZE', '10m'),
     dockerMode: readString('PULLDECK_DOCKER_MODE', 'auto') as DockerMode,
+    probeHost: readString('PULLDECK_PROBE_HOST', '127.0.0.1'),
+    ...(process.env.PULLDECK_CONSOLE_DOMAIN?.trim() ? { consoleDomain: process.env.PULLDECK_CONSOLE_DOMAIN.trim() } : {}),
+    ...(process.env.PULLDECK_CONSOLE_UPSTREAM?.trim() ? { consoleUpstream: process.env.PULLDECK_CONSOLE_UPSTREAM.trim() } : {}),
     dockerSocket: process.env.PULLDECK_DOCKER_SOCKET || undefined,
     dockerHost: process.env.PULLDECK_DOCKER_HOST || undefined,
     metricsIntervalMs: readNumber('PULLDECK_METRICS_INTERVAL_MS', 5000),
