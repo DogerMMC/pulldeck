@@ -64,7 +64,7 @@ interface GroupRow extends Row {
   updated_at: string;
 }
 
-interface GroupEntryRow extends Row {
+export interface GroupEntryRow extends Row {
   group_id: string;
   key: string;
   kind: string;

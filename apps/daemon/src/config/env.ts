@@ -23,6 +23,8 @@ export interface DaemonEnv {
   caddyAdminUrl?: string;
   dockerMode: DockerMode;
   dockerSocket?: string;
+  /** `tcp://host:port` or `unix:///path`; takes precedence over dockerSocket. */
+  dockerHost?: string;
   metricsIntervalMs: number;
   containerStatsIntervalMs: number;
   diskWarnPercent: number;
@@ -100,6 +102,7 @@ export function loadEnv(overrides: Partial<DaemonEnv> = {}): DaemonEnv {
     logMaxSize: readString('PULLDECK_LOG_MAX_SIZE', '10m'),
     dockerMode: readString('PULLDECK_DOCKER_MODE', 'auto') as DockerMode,
     dockerSocket: process.env.PULLDECK_DOCKER_SOCKET || undefined,
+    dockerHost: process.env.PULLDECK_DOCKER_HOST || undefined,
     metricsIntervalMs: readNumber('PULLDECK_METRICS_INTERVAL_MS', 5000),
     containerStatsIntervalMs: readNumber('PULLDECK_CONTAINER_STATS_INTERVAL_MS', 10_000),
     diskWarnPercent: readNumber('PULLDECK_DISK_WARN_PERCENT', 80),
