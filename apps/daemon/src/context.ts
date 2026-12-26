@@ -162,6 +162,7 @@ export async function createContext(options: CreateContextOptions = {}): Promise
     audit,
     settings,
     reservedPorts: [env.port, 2019, 80, 443],
+    dataDir: env.dataDir,
   });
 
   const containers = new ContainerService({ logger, db, docker, bus, audit, dataDir: env.dataDir });

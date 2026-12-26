@@ -65,6 +65,9 @@ services:
     volumes:
       - pulldeck-caddy-data:/data
       - pulldeck-caddy-config:/config
+      # Existing certificates on the server: mount the directory so Caddy can read
+      # domains[].certFile / keyFile paths (see docs/DEPLOY-APP.md).
+      # - /etc/ssl/pulldeck:/etc/ssl/pulldeck:ro
     command:
       - caddy
       - run

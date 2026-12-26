@@ -1,5 +1,7 @@
 import type { AppConfig, AppInput, AppListItem, AppRuntimeStatus, AppUpdateInput } from '@pulldeck/shared';
 import { AppInput as AppInputSchema } from '@pulldeck/shared';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { AppRepository } from '../db/repos/apps.js';
 import { allocatePort } from '../db/repos/apps.js';
 import type { DeploymentRepository } from '../db/repos/deployments.js';
@@ -17,6 +19,12 @@ interface StoredAutoPull {
   webhook: { enabled: boolean; branchFilter?: string; secretCipher?: string };
 }
 
+interface StoredRegistry {
+  server?: string;
+  username: string;
+  passwordCipher?: string;
+}
+
 function defaultStoredAutoPull(): StoredAutoPull {
   return { enabled: false, intervalSeconds: 120, webhook: { enabled: false } };
 }
@@ -30,6 +38,8 @@ export interface AppServiceDeps {
   audit: AuditService;
   settings: SettingsService;
   reservedPorts: number[];
+  /** Daemon data dir: base for relative envFile paths. */
+  dataDir: string;
 }
 
 export class AppService {
@@ -57,17 +67,19 @@ export class AppService {
     const slug = this.uniqueSlug(parsed.slug ?? slugify(parsed.name));
     const now = nowIso();
     const storedAutoPull = this.mergeAutoPull(undefined, parsed.autoPull);
+    const storedRegistry = this.mergeRegistry(undefined, parsed.registry, parsed.clearRegistry);
     const app: AppConfig = {
       ...parsed,
       id: newId('app'),
       slug,
       autoPull: this.publicAutoPull(storedAutoPull),
+      registry: this.publicRegistry(storedRegistry),
       createdAt: now,
       updatedAt: now,
     };
     this.validateApp(app);
     this.assertPortConfig(app, undefined);
-    const created = this.deps.apps.create(app, JSON.stringify(storedAutoPull));
+    const created = this.deps.apps.create(app, JSON.stringify(storedAutoPull), storedRegistry ? JSON.stringify(storedRegistry) : null);
     this.ensurePort(created);
     const result = this.deps.apps.findById(created.id)!;
     this.deps.audit.record({
@@ -92,17 +104,23 @@ export class AppService {
       if (taken && taken.id !== id) throw conflict(`slug ${patch.slug} already exists`);
     }
     const storedAutoPull = this.mergeAutoPull(this.deps.apps.getRawAutoPull(id), parsed.autoPull);
+    const storedRegistry = this.mergeRegistry(
+      this.deps.apps.getRawRegistry(id) ?? undefined,
+      parsed.registry,
+      patch.clearRegistry ?? (parsed as { clearRegistry?: boolean }).clearRegistry,
+    );
     const app: AppConfig = {
       ...parsed,
       id,
       slug: patch.slug ?? existing.slug,
       autoPull: this.publicAutoPull(storedAutoPull),
+      registry: this.publicRegistry(storedRegistry),
       createdAt: existing.createdAt,
       updatedAt: nowIso(),
     };
     this.validateApp(app);
     this.assertPortConfig(app, existing);
-    const updated = this.deps.apps.update(id, app, JSON.stringify(storedAutoPull))!;
+    const updated = this.deps.apps.update(id, app, JSON.stringify(storedAutoPull), storedRegistry ? JSON.stringify(storedRegistry) : null)!;
     this.ensurePort(updated);
     this.deps.audit.record({
       actor,
@@ -142,6 +160,98 @@ export class AppService {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Decrypted registry credentials for image pulls.
+   * Returns dockerode-compatible auth (`{ username, password, serveraddress }`).
+   */
+  registryAuth(appId: string): { username: string; password: string; serveraddress?: string } | undefined {
+    const raw = this.deps.apps.getRawRegistry(appId);
+    if (!raw) return undefined;
+    try {
+      const stored = JSON.parse(raw) as StoredRegistry;
+      if (!stored.username || !stored.passwordCipher) return undefined;
+      return {
+        username: stored.username,
+        password: this.deps.box.decrypt(stored.passwordCipher),
+        ...(stored.server ? { serveraddress: stored.server } : {}),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private mergeRegistry(
+    existingRaw: string | undefined,
+    incoming: AppInput['registry'],
+    clear?: boolean,
+  ): StoredRegistry | undefined {
+    if (clear) return undefined;
+    if (incoming === undefined) {
+      if (!existingRaw) return undefined;
+      try {
+        return JSON.parse(existingRaw) as StoredRegistry;
+      } catch {
+        return undefined;
+      }
+    }
+    const stored: StoredRegistry = { username: incoming.username };
+    if (incoming.server) stored.server = incoming.server;
+    // Keep the stored password when the client sends no new one (write-only field).
+    if (incoming.password) stored.passwordCipher = this.deps.box.encrypt(incoming.password);
+    else if (existingRaw) {
+      try {
+        const previous = JSON.parse(existingRaw) as StoredRegistry;
+        if (previous.passwordCipher) stored.passwordCipher = previous.passwordCipher;
+      } catch {
+        // ignore corrupt previous value
+      }
+    }
+    return stored;
+  }
+
+  private publicRegistry(stored: StoredRegistry | undefined): AppConfig['registry'] {
+    if (!stored) return undefined;
+    return {
+      username: stored.username,
+      ...(stored.server ? { server: stored.server } : {}),
+      ...(stored.passwordCipher ? { hasPassword: true } : {}),
+    };
+  }
+
+  /**
+   * Parse a `.env` file from the daemon host. Supports `KEY=VALUE`, `export KEY=VALUE`,
+   * quoted values, `#` comments and blank lines. Relative paths resolve against the data dir.
+   */
+  readEnvFile(envFile: string): Record<string, string> {
+    const file = path.isAbsolute(envFile) ? envFile : path.join(this.deps.dataDir, envFile);
+    if (!fs.existsSync(file)) throw validationFailed(`envFile not found: ${file}`);
+    const text = fs.readFileSync(file, 'utf8');
+    const out: Record<string, string> = {};
+    for (const rawLine of text.split(/\r?\n/)) {
+      let line = rawLine.trim();
+      if (line.length === 0 || line.startsWith('#')) continue;
+      if (line.startsWith('export ')) line = line.slice('export '.length).trim();
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim();
+      let value = line.slice(eq + 1).trim();
+      if (
+        value.length >= 2 &&
+        ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+      ) {
+        const quote = value[0];
+        value = value.slice(1, -1);
+        if (quote === '"') value = value.replaceAll('\\n', '\n').replaceAll('\\"', '"').replaceAll('\\\\', '\\');
+      } else {
+        // strip trailing inline comment for unquoted values
+        const hash = value.indexOf(' #');
+        if (hash >= 0) value = value.slice(0, hash).trim();
+      }
+      out[key] = value;
+    }
+    return out;
   }
 
   private withRuntime(app: AppConfig, hostPort: number | undefined): AppListItem {
@@ -214,6 +324,22 @@ export class AppService {
       if (domain.host.includes('://') || domain.host.includes('/')) {
         throw validationFailed(`invalid domain host: ${domain.host}`);
       }
+      // Custom certificate: both files are required and must exist on the daemon host.
+      if (Boolean(domain.certFile) !== Boolean(domain.keyFile)) {
+        throw validationFailed(`domain ${domain.host}: certFile and keyFile must be provided together`);
+      }
+      if (domain.certFile && domain.keyFile) {
+        for (const file of [domain.certFile, domain.keyFile]) {
+          if (!path.isAbsolute(file)) throw validationFailed(`domain ${domain.host}: certificate paths must be absolute`);
+          if (!fs.existsSync(file)) throw validationFailed(`domain ${domain.host}: certificate file not found: ${file}`);
+        }
+      }
+    }
+    if (app.envFile && !fs.existsSync(path.isAbsolute(app.envFile) ? app.envFile : path.join(this.deps.dataDir, app.envFile))) {
+      throw validationFailed(`envFile not found: ${app.envFile}`);
+    }
+    if (app.network && !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(app.network)) {
+      throw validationFailed(`invalid docker network name: ${app.network}`);
     }
     for (const volume of app.volumes) {
       if (!volume.source || !volume.target) throw validationFailed('volume source and target are required');

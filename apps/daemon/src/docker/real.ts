@@ -230,7 +230,17 @@ export class DockerodeRuntime implements DockerRuntime {
               },
             }
           : {}),
+        ...(hostConfig.NetworkMode && hostConfig.NetworkMode !== 'default'
+          ? { network: String(hostConfig.NetworkMode) }
+          : {}),
       };
+      const networkSettings = info.NetworkSettings?.Networks as Record<string, { Aliases?: string[] }> | undefined;
+      if (networkSettings) {
+        const attached = Object.keys(networkSettings);
+        if (attached.length > 0 && !detail.network) detail.network = attached[0];
+        const aliases = attached[0] ? networkSettings[attached[0]]?.Aliases : undefined;
+        if (aliases?.length) detail.networkAliases = aliases;
+      }
       if (detail.labels['pulldeck.app']) detail.appId = detail.labels['pulldeck.app'];
       if (config.Cmd) detail.command = (config.Cmd as string[]).join(' ');
       if (config.Entrypoint) detail.entrypoint = (config.Entrypoint as string[]).join(' ');
@@ -272,7 +282,19 @@ export class DockerodeRuntime implements DockerRuntime {
           Type: spec.logConfig.driver,
           Config: { 'max-size': spec.logConfig.maxSize, 'max-file': String(spec.logConfig.maxFiles) },
         },
+        ...(spec.network ? { NetworkMode: spec.network } : {}),
       },
+      ...(spec.network
+        ? {
+            NetworkingConfig: {
+              EndpointsConfig: {
+                [spec.network]: {
+                  Aliases: spec.networkAliases?.length ? spec.networkAliases : [spec.name],
+                },
+              },
+            },
+          }
+        : {}),
       ...(spec.healthcheck
         ? {
             Healthcheck: {
@@ -448,8 +470,19 @@ export class DockerodeRuntime implements DockerRuntime {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async pullImage(reference: string, onProgress?: (progress: PullProgress) => void): Promise<{ digest: string }> {
-    const stream = (await this.docker.pull(reference)) as unknown as NodeJS.ReadableStream;
+  async pullImage(
+    reference: string,
+    onProgress?: (progress: PullProgress) => void,
+    auth?: { username: string; password: string; serveraddress?: string },
+  ): Promise<{ digest: string }> {
+    // dockerode's typed overloads lag the runtime signature: pull(repoTag, opts, auth)
+    // returns a stream, and uth is the X-Registry-Auth payload.
+    const pull = this.docker.pull.bind(this.docker) as (
+      reference: string,
+      options?: Record<string, unknown>,
+      auth?: { username: string; password: string; serveraddress?: string },
+    ) => Promise<NodeJS.ReadableStream>;
+    const stream = auth ? await pull(reference, {}, auth) : await pull(reference);
     let lastError: string | undefined;
     await new Promise<void>((resolve, reject) => {
       let buffer = '';

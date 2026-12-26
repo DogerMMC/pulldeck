@@ -24,11 +24,28 @@ export class Database {
   /** Idempotent DDL application (all statements are IF NOT EXISTS). */
   migrate(): void {
     this.raw.exec(SCHEMA_SQL);
+    this.applyColumnMigrations();
     const current = Number(this.raw.pragma('user_version', { simple: true }));
     if (current < SCHEMA_VERSION) this.raw.pragma(`user_version = ${SCHEMA_VERSION}`);
 
     // VACUUM must run outside a transaction; only when trickle growth is detected.
     this.raw.pragma('auto_vacuum = INCREMENTAL');
+  }
+
+  /**
+   * Additive column migrations for databases created by an older schema
+   * (`CREATE TABLE IF NOT EXISTS` never adds columns to existing tables).
+   */
+  private applyColumnMigrations(): void {
+    const addColumn = (table: string, column: string, definition: string): void => {
+      const columns = this.raw.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      if (columns.length === 0) return; // table not created yet
+      if (columns.some((item) => item.name === column)) return;
+      this.raw.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    };
+    addColumn('apps', 'env_file', 'TEXT');
+    addColumn('apps', 'registry', 'TEXT');
+    addColumn('apps', 'network', 'TEXT');
   }
 
   get<T = Row>(sql: string, ...params: Params): T | undefined {

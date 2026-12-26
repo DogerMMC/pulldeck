@@ -149,14 +149,20 @@
           </el-tab-pane>
 
           <el-tab-pane label="域名与健康检查" name="net">
-            <div class="panel-title">域名绑定 <span class="hint">配置域名后由 Caddy 自动签发 HTTPS 并零停机切换</span></div>
-            <div v-for="(domain, index) in form.domains" :key="index" class="env-row">
-              <el-input v-model="domain.host" placeholder="api.example.com" style="width: 260px" />
-              <el-input v-model="domain.path" placeholder="/" style="width: 120px" />
-              <el-switch v-model="domain.tls" active-text="HTTPS" />
-              <el-button :icon="Trash2" text @click="form.domains.splice(index, 1)" />
+            <div class="panel-title">域名绑定 <span class="hint">Caddy 自动签发 HTTPS；填写证书文件路径则使用目标服务器上已有证书（跳过 ACME）</span></div>
+            <div v-for="(domain, index) in form.domains" :key="index" class="domain-card">
+              <div class="env-row">
+                <el-input v-model="domain.host" placeholder="api.example.com" style="width: 260px" />
+                <el-input v-model="domain.path" placeholder="/" style="width: 110px" />
+                <el-switch v-model="domain.tls" active-text="HTTPS" />
+                <el-button :icon="Trash2" text @click="form.domains.splice(index, 1)" />
+              </div>
+              <div v-if="domain.tls" class="env-row">
+                <el-input v-model="domain.certFile" placeholder="已有证书路径（可选），如 /etc/ssl/app.crt" style="width: 300px" />
+                <el-input v-model="domain.keyFile" placeholder="私钥路径（可选），如 /etc/ssl/app.key" style="width: 300px" />
+              </div>
             </div>
-            <el-button size="small" :icon="Plus" @click="form.domains.push({ host: '', path: '/', tls: true })">添加域名</el-button>
+            <el-button size="small" :icon="Plus" @click="form.domains.push({ host: '', path: '/', tls: true, certFile: '', keyFile: '' })">添加域名</el-button>
 
             <div class="panel-title" style="margin-top: 18px">健康检查门禁</div>
             <el-form-item label="类型">
@@ -180,7 +186,23 @@
           </el-tab-pane>
 
           <el-tab-pane label="卷与自动拉取" name="more">
-            <div class="panel-title">卷挂载</div>
+            <div class="panel-title">.env 文件与私有镜像仓库</div>
+            <el-form-item label="envFile">
+              <el-input v-model="form.envFile" placeholder="服务器上的 .env 路径（可选），如 /srv/app/.env" />
+              <div class="muted small">文件中的 KEY=VALUE 作为基础环境变量注入；应用 env 与配置中心同名项优先</div>
+            </el-form-item>
+            <el-form-item label="镜像仓库凭据">
+              <el-input v-model="form.registry.server" placeholder="ghcr.io（Docker Hub 留空）" style="width: 180px" />
+              <el-input v-model="form.registry.username" placeholder="用户名" style="width: 150px; margin-left: 8px" />
+              <el-input v-model="form.registry.password" type="password" show-password :placeholder="editingId && form.registry.hasPassword ? '已保存，留空保持不变' : '密码 / PAT（只写）'" style="width: 200px; margin-left: 8px" />
+              <el-checkbox v-if="editingId && form.registry.hasPassword" v-model="form.registry.clear" style="margin-left: 8px">清除</el-checkbox>
+            </el-form-item>
+            <el-form-item label="Docker 网络">
+              <el-input v-model="form.network" placeholder="共享网络名（可选），如 pulldeck-net" />
+              <div class="muted small">加入后容器以 slug 作为网络别名，应用可通过 <code>http://&lt;db-slug&gt;:5432</code> 访问同网络的数据库容器</div>
+            </el-form-item>
+
+            <div class="panel-title" style="margin-top: 18px">卷挂载</div>
             <div v-for="(volume, index) in form.volumes" :key="index" class="env-row">
               <el-input v-model="volume.source" placeholder="volume 名或宿主机路径" style="width: 240px" />
               <el-input v-model="volume.target" placeholder="/data" style="width: 200px" />
@@ -254,9 +276,12 @@ interface AppForm {
   keepImageVersions: number;
   build: { mode: 'pull' | 'build'; dockerfile: string; context: string; target?: string; pushTo?: string; args: Record<string, string> };
   healthCheck: { type: 'http' | 'tcp' | 'command' | 'none'; path: string; port?: number; expectStatusMin: number; expectStatusMax: number; intervalMs: number; timeoutMs: number; retries: number; startPeriodMs: number; command?: string };
-  domains: Array<{ host: string; path: string; tls: boolean }>;
+  domains: Array<{ host: string; path: string; tls: boolean; certFile?: string; keyFile?: string }>;
   volumes: Array<{ source: string; target: string; readOnly: boolean }>;
   autoPull: { enabled: boolean; intervalSeconds: number; webhook: { enabled: boolean; secret?: string; branchFilter?: string } };
+  envFile: string;
+  registry: { server: string; username: string; password: string; hasPassword?: boolean; clear?: boolean };
+  network: string;
   notes?: string;
 }
 
@@ -280,6 +305,9 @@ function blankForm(): AppForm {
     domains: [],
     volumes: [],
     autoPull: { enabled: false, intervalSeconds: 120, webhook: { enabled: false } },
+    envFile: '',
+    registry: { server: '', username: '', password: '' },
+    network: '',
     notes: '',
   };
 }
@@ -330,6 +358,14 @@ function openEdit(app: AppConfig): void {
       intervalSeconds: app.autoPull.intervalSeconds,
       webhook: { enabled: app.autoPull.webhook.enabled, branchFilter: app.autoPull.webhook.branchFilter ?? '' },
     },
+    envFile: app.envFile ?? '',
+    registry: {
+      server: app.registry?.server ?? '',
+      username: app.registry?.username ?? '',
+      password: '',
+      hasPassword: app.registry?.hasPassword ?? false,
+    },
+    network: app.network ?? '',
     notes: app.notes ?? '',
   });
   envRows.value = Object.entries(app.env).map(([key, value]) => ({ key, value }));
@@ -368,9 +404,29 @@ function buildPayload(): Record<string, unknown> {
       ...form.healthCheck,
       ...(form.healthCheck.command ? { command: form.healthCheck.command } : {}),
     },
-    domains: form.domains.filter((domain) => domain.host.trim()).map((domain) => ({ host: domain.host.trim(), path: domain.path || '/', tls: domain.tls })),
+    domains: form.domains
+      .filter((domain) => domain.host.trim())
+      .map((domain) => ({
+        host: domain.host.trim(),
+        path: domain.path || '/',
+        tls: domain.tls,
+        ...(domain.certFile?.trim() ? { certFile: domain.certFile.trim() } : {}),
+        ...(domain.keyFile?.trim() ? { keyFile: domain.keyFile.trim() } : {}),
+      })),
     volumes: form.volumes.filter((volume) => volume.source.trim() && volume.target.trim()),
     env,
+    ...(form.envFile.trim() ? { envFile: form.envFile.trim() } : {}),
+    ...(form.network.trim() ? { network: form.network.trim() } : {}),
+    ...(form.registry.username.trim()
+      ? {
+          registry: {
+            ...(form.registry.server.trim() ? { server: form.registry.server.trim() } : {}),
+            username: form.registry.username.trim(),
+            ...(form.registry.password ? { password: form.registry.password } : {}),
+          },
+        }
+      : {}),
+    ...(form.registry.clear ? { clearRegistry: true } : {}),
     autoPull: {
       enabled: form.autoPull.enabled,
       intervalSeconds: form.autoPull.intervalSeconds,
@@ -472,5 +528,13 @@ void load();
   gap: 8px;
   margin-bottom: 8px;
   flex-wrap: wrap;
+}
+
+.domain-card {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--pd-border);
+  border-radius: 10px;
+  background: #fafbfc;
 }
 </style>

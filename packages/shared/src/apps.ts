@@ -50,6 +50,13 @@ export const DomainBinding = z.object({
   tls: z.boolean().default(true),
   /** Path prefix for the reverse proxy route, default `/`. */
   path: z.string().default('/'),
+  /**
+   * Existing certificate files on the target server (paths as seen by Caddy).
+   * When both are set the certificate is loaded from disk and ACME is skipped for this host.
+   * Leave empty to let Caddy obtain/renew a Let's Encrypt certificate automatically.
+   */
+  certFile: z.string().max(500).optional(),
+  keyFile: z.string().max(500).optional(),
 });
 export type DomainBinding = z.infer<typeof DomainBinding>;
 
@@ -69,6 +76,19 @@ export type AutoPullOptions = z.infer<typeof AutoPullOptions>;
 export const RestartPolicy = z.enum(['no', 'always', 'unless-stopped', 'on-failure']);
 export type RestartPolicy = z.infer<typeof RestartPolicy>;
 
+/**
+ * Private registry credentials for pull mode (e.g. GHCR images built by CI).
+ * `password` is write-only: encrypted at rest, responses only expose `hasPassword`.
+ */
+export const RegistryAuth = z.object({
+  /** Registry host, e.g. `ghcr.io`. Optional for Docker Hub. */
+  server: z.string().max(200).optional(),
+  username: z.string().min(1).max(200),
+  password: z.string().min(1).max(4000).optional(),
+  hasPassword: z.boolean().optional(),
+});
+export type RegistryAuth = z.infer<typeof RegistryAuth>;
+
 export const AppConfig = z.object({
   id: Id,
   name: z.string(),
@@ -85,10 +105,23 @@ export const AppConfig = z.object({
   hostPort: z.number().int().min(1).max(65535).optional(),
   containerName: z.string().optional(),
   env: z.record(z.string(), z.string()).default({}),
+  /**
+   * Path to a `.env` file on the daemon host (absolute, or relative to the data dir).
+   * Its KEY=VALUE pairs are injected as base env; entries in `env` override them.
+   */
+  envFile: z.string().max(500).optional(),
   volumes: z.array(VolumeMount).default([]),
   build: BuildOptions.default({}),
   healthCheck: HealthCheck.default({}),
   domains: z.array(DomainBinding).default([]),
+  /** Private registry credentials used when pulling the image. */
+  registry: RegistryAuth.optional(),
+  /**
+   * Docker network to attach the container to (e.g. a shared `pulldeck-net`).
+   * Containers on the same user-defined network resolve each other by alias
+   * (`<slug>` and the container name), so an app can reach its database container.
+   */
+  network: z.string().max(100).optional(),
   restartPolicy: RestartPolicy.default('unless-stopped'),
   keepImageVersions: z.number().int().min(1).max(20).default(3),
   autoPull: AutoPullOptions.default({}),
@@ -109,6 +142,8 @@ export const AppInput = AppConfig.omit({
     name: z.string().min(1).max(120),
     repoUrl: z.string().min(1).max(500),
     imageRepo: z.string().min(1).max(300),
+    /** Write-only: remove the stored registry credentials. */
+    clearRegistry: z.boolean().optional(),
   })
   .partial({
     slug: true,

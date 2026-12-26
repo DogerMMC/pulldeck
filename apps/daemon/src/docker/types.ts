@@ -15,6 +15,10 @@ export interface ContainerSpec {
   volumes: Array<{ source: string; target: string; readOnly?: boolean }>;
   restartPolicy: string;
   logConfig: { driver: 'json-file' | 'local'; maxSize: string; maxFiles: number };
+  /** Optional user-defined docker network to join (so sibling containers resolve each other). */
+  network?: string;
+  /** Network aliases for `network` (defaults to the container name). */
+  networkAliases?: string[];
   command?: string[];
   healthcheck?: {
     test: string[];
@@ -74,7 +78,11 @@ export interface DockerRuntime {
   openExec(id: string, command: string, cols: number, rows: number): Promise<ExecHandle>;
 
   listImages(): Promise<ImageSummary[]>;
-  pullImage(reference: string, onProgress?: (progress: PullProgress) => void): Promise<{ digest: string }>;
+  pullImage(
+    reference: string,
+    onProgress?: (progress: PullProgress) => void,
+    auth?: { username: string; password: string; serveraddress?: string },
+  ): Promise<{ digest: string }>;
   /** Push a locally built image to a registry. */
   pushImage(reference: string, onProgress?: (progress: PullProgress) => void): Promise<void>;
   buildImage(request: BuildRequest, onLog?: (line: string) => void): Promise<{ digest: string }>;

@@ -102,6 +102,9 @@ CREATE TABLE IF NOT EXISTS apps (
   enabled INTEGER NOT NULL DEFAULT 1,
   notes TEXT,
   last_deployment_id TEXT,
+  env_file TEXT,
+  registry TEXT,
+  network TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

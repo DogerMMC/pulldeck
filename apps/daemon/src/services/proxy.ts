@@ -28,6 +28,9 @@ interface DesiredRoute {
   upstream: string;
   appId?: string;
   tls: boolean;
+  /** Existing certificate on disk (skips ACME for this host). */
+  certFile?: string;
+  keyFile?: string;
 }
 
 const CERT_CACHE_TTL_MS = 5 * 60_000;
@@ -112,6 +115,7 @@ export class CaddyService implements ProxySyncer {
           upstream: `${this.upstreamHost()}:${port}`,
           appId: app.id,
           tls: domain.tls,
+          ...(domain.certFile && domain.keyFile ? { certFile: domain.certFile, keyFile: domain.keyFile } : {}),
         });
       }
     }
@@ -277,15 +281,45 @@ export class CaddyService implements ProxySyncer {
         },
       },
     };
-    if (settings.email) {
-      config.apps = {
-        ...(config.apps as Record<string, unknown>),
-        tls: {
-          automation: {
-            policies: [{ subjects: routes.map((route) => route.host), issuers: [{ module: 'acme', email: settings.email }] }],
-          },
-        },
+
+    // Custom certificates: routes whose domain declares certFile/keyFile load the PEM
+    // from disk and skip ACME for that host (covers certs already present on the server).
+    const custom = routes.filter((route) => route.tls && route.certFile && route.keyFile);
+    const acmeHosts = routes.filter((route) => route.tls && !(route.certFile && route.keyFile)).map((route) => route.host);
+    const appsConfig = config.apps as { tls?: Record<string, unknown>; [key: string]: unknown };
+    const tlsConfig: Record<string, unknown> = {};
+
+    if (custom.length > 0) {
+      const byPair = new Map<string, string[]>();
+      for (const route of custom) {
+        const key = `${route.certFile}|${route.keyFile}`;
+        const list = byPair.get(key) ?? [];
+        list.push(route.host);
+        byPair.set(key, list);
+      }
+      tlsConfig.certificates = {
+        load_files: [...byPair.entries()].map(([key]) => {
+          const [certificate, keyFile] = key.split('|') as [string, string];
+          return { certificate, key: keyFile, tags: ['pulldeck'] };
+        }),
       };
+      // Bind custom-cert hosts to the loaded certificate via a catch-all automation skip.
+      tlsConfig.automation = {
+        policies: [
+          ...(acmeHosts.length > 0
+            ? [{ subjects: acmeHosts, issuers: [{ module: 'acme', ...(settings.email ? { email: settings.email } : {}) }] }]
+            : []),
+          { subjects: custom.map((route) => route.host), on_demand: false, disable: true },
+        ],
+      };
+    } else if (settings.email && acmeHosts.length > 0) {
+      tlsConfig.automation = {
+        policies: [{ subjects: acmeHosts, issuers: [{ module: 'acme', email: settings.email }] }],
+      };
+    }
+
+    if (Object.keys(tlsConfig).length > 0) {
+      appsConfig.tls = tlsConfig;
     }
     return config;
   }
@@ -297,6 +331,9 @@ export class CaddyService implements ProxySyncer {
     for (const route of routes) {
       const site = route.tls ? route.host : `http://${route.host}`;
       lines.push(`${site} {`);
+      if (route.tls && route.certFile && route.keyFile) {
+        lines.push(`  tls ${route.certFile} ${route.keyFile}`);
+      }
       if (route.path !== '/') lines.push(`  handle_path ${route.path}* {`);
       lines.push(`    reverse_proxy ${route.upstream}`);
       if (route.path !== '/') lines.push('  }');

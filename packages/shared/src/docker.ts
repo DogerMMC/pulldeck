@@ -62,6 +62,10 @@ export const ContainerDetail = ContainerSummary.extend({
       maxFiles: z.number().int().optional(),
     })
     .optional(),
+  /** User-defined docker network this container is attached to. */
+  network: z.string().optional(),
+  /** Network aliases (DNS names other containers can resolve). */
+  networkAliases: z.array(z.string()).optional(),
 });
 export type ContainerDetail = z.infer<typeof ContainerDetail>;
 

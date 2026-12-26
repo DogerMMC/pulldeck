@@ -179,6 +179,8 @@ export class SimulatedDockerRuntime implements DockerRuntime {
         maxSize: container.spec.logConfig.maxSize,
         maxFiles: container.spec.logConfig.maxFiles,
       },
+      ...(container.spec.network ? { network: container.spec.network } : {}),
+      ...(container.spec.networkAliases?.length ? { networkAliases: container.spec.networkAliases } : {}),
     };
     if (container.spec.command?.length) detail.command = container.spec.command.join(' ');
     if (container.startedAt) detail.startedAt = container.startedAt;
@@ -228,7 +230,10 @@ export class SimulatedDockerRuntime implements DockerRuntime {
       memBase: 40 + (Number.parseInt(id.slice(4, 8), 16) % 6000) / 100,
     };
     this.state.containers.push(container);
-    this.appendLog(container, `container ${spec.name} created from ${spec.image}`);
+    this.appendLog(
+      container,
+      `container ${spec.name} created from ${spec.image}${spec.network ? ` on network ${spec.network}` : ''}`,
+    );
     this.save();
     return { id };
   }
@@ -417,7 +422,12 @@ export class SimulatedDockerRuntime implements DockerRuntime {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async pullImage(reference: string, onProgress?: (progress: PullProgress) => void): Promise<{ digest: string }> {
+  async pullImage(
+    reference: string,
+    onProgress?: (progress: PullProgress) => void,
+    auth?: { username: string; password: string; serveraddress?: string },
+  ): Promise<{ digest: string }> {
+    void auth;
     const digest = `sha256:${shortHash(reference)}`;
     const existing = this.state.images.find((image) => image.repoTags.includes(reference));
     if (!existing) {

@@ -277,6 +277,14 @@ export class DeployEngine {
     try {
       // 1. resolve config references (fail closed)
       const resolved = this.deps.config.resolveForApp(app, { strict: true, auditActor: 'system:deploy' });
+      // .env file on the daemon host: base env, overridden by config-center/app env.
+      if (app.envFile) {
+        const fromFile = this.deps.appService.readEnvFile(app.envFile);
+        for (const [key, value] of Object.entries(fromFile)) {
+          if (!(key in resolved.values)) resolved.values[key] = value;
+        }
+        this.log(deploymentId, 'info', `loaded ${Object.keys(fromFile).length} env vars from ${app.envFile}`);
+      }
       this.deps.deployments.update(deploymentId, { configVersion: resolved.version });
       this.log(deploymentId, 'info', `resolved config version ${resolved.version} (${Object.keys(resolved.values).length} env vars)`);
       for (const warning of resolved.warnings) this.log(deploymentId, 'warn', warning);
@@ -504,9 +512,17 @@ export class DeployEngine {
     const imageRef = `${app.imageRepo}:${tag}`;
     this.setState(deploymentId, 'pulling', `pulling ${imageRef}`);
     this.log(deploymentId, 'info', `pulling ${imageRef}`);
-    const pulled = await this.deps.docker.pullImage(imageRef, (progress) => {
-      if (progress.status) this.log(deploymentId, 'debug', `pull: ${progress.status}${progress.id ? ` (${progress.id})` : ''}`);
-    });
+    const registryAuth = this.deps.appService.registryAuth(app.id);
+    if (registryAuth) {
+      this.log(deploymentId, 'info', `using registry credentials for ${registryAuth.serveraddress ?? 'docker hub'} (${registryAuth.username})`);
+    }
+    const pulled = await this.deps.docker.pullImage(
+      imageRef,
+      (progress) => {
+        if (progress.status) this.log(deploymentId, 'debug', `pull: ${progress.status}${progress.id ? ` (${progress.id})` : ''}`);
+      },
+      registryAuth,
+    );
     return { imageRef, digest: pulled.digest, ...(commit ? { commit } : {}), pull: true };
   }
 
@@ -559,6 +575,11 @@ export class DeployEngine {
       restartPolicy: app.restartPolicy,
       logConfig: { driver: logConfig.driver, maxSize: logConfig.maxSize, maxFiles: logConfig.maxFiles },
     };
+    if (app.network) {
+      spec.network = app.network;
+      // Alias on the user-defined network: containers can reach this app as `http://<slug>:<port>`
+      spec.networkAliases = [app.slug, options.name];
+    }
     if (healthCheck.type === 'command' && healthCheck.command) {
       spec.healthcheck = {
         test: ['CMD-SHELL', healthCheck.command],
@@ -573,7 +594,17 @@ export class DeployEngine {
 
   private safeResolveEnv(app: AppConfig): Record<string, string> {
     try {
-      return this.deps.config.resolveForApp(app, { strict: false }).values;
+      const values = this.deps.config.resolveForApp(app, { strict: false }).values;
+      if (app.envFile) {
+        try {
+          for (const [key, value] of Object.entries(this.deps.appService.readEnvFile(app.envFile))) {
+            if (!(key in values)) values[key] = value;
+          }
+        } catch {
+          // missing envFile during recovery is non-fatal
+        }
+      }
+      return values;
     } catch {
       return {};
     }

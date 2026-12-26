@@ -1,4 +1,4 @@
-import type { AppConfig, AutoPullOptions, BuildOptions, HealthCheck, VolumeMount, DomainBinding } from '@pulldeck/shared';
+import type { AppConfig, AutoPullOptions, BuildOptions, HealthCheck, VolumeMount, DomainBinding, RegistryAuth } from '@pulldeck/shared';
 import { nowIso, newId } from '../../lib/ids.js';
 import { parseJson, toBool, toIntBool, type Database, type Row } from '../database.js';
 
@@ -26,6 +26,9 @@ interface AppRow extends Row {
   enabled: number;
   notes: string | null;
   last_deployment_id: string | null;
+  env_file: string | null;
+  registry: string | null;
+  network: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -82,6 +85,16 @@ function toAppConfig(row: AppRow): AppConfig {
   if (row.host_port !== null) app.hostPort = row.host_port;
   if (row.container_name) app.containerName = row.container_name;
   if (row.notes) app.notes = row.notes;
+  if (row.env_file) app.envFile = row.env_file;
+  if (row.network) app.network = row.network;
+  const registryRaw = parseJson<{ server?: string; username?: string; passwordCipher?: string } | null>(row.registry, null);
+  if (registryRaw && registryRaw.username) {
+    app.registry = {
+      username: registryRaw.username,
+      ...(registryRaw.server ? { server: registryRaw.server } : {}),
+      ...(registryRaw.passwordCipher ? { hasPassword: true } : {}),
+    };
+  }
   return app;
 }
 
@@ -104,12 +117,12 @@ export class AppRepository {
     return row ? toAppConfig(row) : undefined;
   }
 
-  create(app: AppConfig, rawAutoPull?: string): AppConfig {
+  create(app: AppConfig, rawAutoPull?: string, rawRegistry?: string | null): AppConfig {
     this.db.run(
       `INSERT INTO apps (id, name, slug, environment, repo_url, branch, image_repo, image_tag_template,
         container_port, port_mode, host_port, container_name, env, volumes, build, health_check, domains,
-        restart_policy, keep_image_versions, auto_pull, enabled, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        restart_policy, keep_image_versions, auto_pull, enabled, notes, env_file, registry, network, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       app.id,
       app.name,
       app.slug,
@@ -132,6 +145,9 @@ export class AppRepository {
       rawAutoPull ?? JSON.stringify(app.autoPull),
       toIntBool(app.enabled),
       app.notes ?? null,
+      app.envFile ?? null,
+      rawRegistry ?? null,
+      app.network ?? null,
       app.createdAt,
       app.updatedAt,
     );
@@ -142,12 +158,13 @@ export class AppRepository {
     id: string,
     app: AppConfig,
     rawAutoPull?: string,
+    rawRegistry?: string | null,
   ): AppConfig | undefined {
     this.db.run(
       `UPDATE apps SET name = ?, slug = ?, environment = ?, repo_url = ?, branch = ?, image_repo = ?,
         image_tag_template = ?, container_port = ?, port_mode = ?, host_port = ?, container_name = ?,
         env = ?, volumes = ?, build = ?, health_check = ?, domains = ?, restart_policy = ?,
-        keep_image_versions = ?, auto_pull = ?, enabled = ?, notes = ?, updated_at = ?
+        keep_image_versions = ?, auto_pull = ?, enabled = ?, notes = ?, env_file = ?, registry = ?, network = ?, updated_at = ?
        WHERE id = ?`,
       app.name,
       app.slug,
@@ -170,10 +187,19 @@ export class AppRepository {
       rawAutoPull ?? JSON.stringify(app.autoPull),
       toIntBool(app.enabled),
       app.notes ?? null,
+      app.envFile ?? null,
+      rawRegistry ?? null,
+      app.network ?? null,
       app.updatedAt,
       id,
     );
     return this.findById(id);
+  }
+
+  /** Raw stored registry JSON (includes the encrypted password). */
+  getRawRegistry(id: string): string | null | undefined {
+    const row = this.db.get<{ registry: string | null }>('SELECT registry FROM apps WHERE id = ?', id);
+    return row?.registry;
   }
 
   /** Raw stored auto-pull JSON (includes the encrypted webhook secret). */
