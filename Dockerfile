@@ -4,7 +4,7 @@
 # manages sibling containers on the same machine.
 
 # ---------- stage 1: build ----------
-FROM node:22-alpine AS build
+FROM node:20-alpine AS build
 WORKDIR /src
 
 RUN corepack enable
@@ -26,7 +26,7 @@ RUN pnpm --filter @pulldeck/shared build \
  && pnpm --filter @pulldeck/web build
 
 # ---------- stage 2: runtime ----------
-FROM node:22-alpine AS runtime
+FROM node:20-alpine AS runtime
 WORKDIR /app
 
 # docker CLI: build / push / volume backup helper containers run through it
