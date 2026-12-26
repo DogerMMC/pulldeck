@@ -25,6 +25,10 @@ RUN pnpm --filter @pulldeck/shared build \
  && pnpm --filter @pulldeck/daemon build \
  && pnpm --filter @pulldeck/web build
 
+# Strip dev dependencies in the SAME stage so the runtime image needs no network.
+# The pnpm store is already warm, so this only unlinks dev packages.
+RUN pnpm install --prod --frozen-lockfile --ignore-scripts
+
 # ---------- stage 2: runtime ----------
 FROM node:20-alpine AS runtime
 WORKDIR /app
@@ -41,14 +45,10 @@ ENV NODE_ENV=production \
     PULLDECK_WEB_DIST=/app/apps/web/dist
 
 COPY --from=build /src /app
-
-# Drop dev dependencies (keeps better-sqlite3, hono, dockerode, …). Same base image → ABI matches.
-RUN cd /app && corepack enable && pnpm install --prod --frozen-lockfile --ignore-scripts \
- && node -e "require('better-sqlite3'); console.log('better-sqlite3 ok')"
-
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/pulldeck-entrypoint
 
-RUN mkdir -p /data
+RUN node -e "require('/app/apps/daemon/node_modules/better-sqlite3'); console.log('better-sqlite3 ok')" \
+ && mkdir -p /data
 
 EXPOSE 8787
 VOLUME ["/data"]
