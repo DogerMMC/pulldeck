@@ -59,7 +59,7 @@ http://<服务器IP>:8787
 | 变量 | 说明 |
 |---|---|
 | `PULLDECK_IMAGE` | 镜像地址，默认 `ghcr.io/dogermmc/pulldeck:latest` |
-| `PULLDECK_BIND` / `PULLDECK_PORT` | 宿主机监听地址/端口，默认 `127.0.0.1:8787`（有 Caddy 时保持 127.0.0.1） |
+| `PULLDECK_BIND` / `PULLDECK_PORT` | 宿主机监听地址/端口，默认 `0.0.0.0:8787`（有反向代理时改为 `127.0.0.1` 仅本机可达） |
 | `PULLDECK_PUBLIC_URL` | 对外访问地址，用于生成应用 URL 与文档 |
 | `PULLDECK_TOKEN_SECRET` | Desktop/机器 Bearer Token 签名密钥，**必填**，`openssl rand -hex 32` |
 | `PULLDECK_MASTER_KEY` | 可选 AES-256-GCM 主密钥；留空则在数据卷生成 `/data/master.key`（与 DB 分开备份） |
