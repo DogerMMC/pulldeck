@@ -54,6 +54,14 @@ export const ContainerDetail = ContainerSummary.extend({
   exitCode: z.number().int().optional(),
   startedAt: Timestamp.optional(),
   finishedAt: Timestamp.optional(),
+  /** Effective log quota (max-size × max-file) enforced on this container. */
+  logConfig: z
+    .object({
+      driver: z.string(),
+      maxSize: z.string().optional(),
+      maxFiles: z.number().int().optional(),
+    })
+    .optional(),
 });
 export type ContainerDetail = z.infer<typeof ContainerDetail>;
 

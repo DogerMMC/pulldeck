@@ -84,4 +84,6 @@ export interface DockerRuntime {
   pruneImages(): Promise<{ reclaimedBytes: number; removed: number }>;
   pruneBuilder(keepStorage: string): Promise<{ reclaimedBytes: number }>;
   diskUsage(): Promise<DockerDiskUsage>;
+  /** Release driver resources (listeners, sockets) on daemon shutdown. */
+  close?(): void;
 }

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -64,6 +65,8 @@ export class SimulatedDockerRuntime implements DockerRuntime {
   private state: SimState;
   private followers = new Map<string, Set<(entry: LogEntry) => void>>();
   private saveTimer: NodeJS.Timeout | undefined;
+  /** Real TCP listeners bound to published host ports so healthchecks/proxies work offline. */
+  private listeners = new Map<string, import('node:http').Server>();
 
   constructor(
     private readonly stateFile: string,
@@ -171,6 +174,11 @@ export class SimulatedDockerRuntime implements DockerRuntime {
       restartPolicy: container.spec.restartPolicy,
       env: Object.entries(container.spec.env).map(([key, value]) => `${key}=${value}`),
       healthStatus: container.state === 'running' ? 'healthy' : 'none',
+      logConfig: {
+        driver: container.spec.logConfig.driver,
+        maxSize: container.spec.logConfig.maxSize,
+        maxFiles: container.spec.logConfig.maxFiles,
+      },
     };
     if (container.spec.command?.length) detail.command = container.spec.command.join(' ');
     if (container.startedAt) detail.startedAt = container.startedAt;
@@ -236,7 +244,49 @@ export class SimulatedDockerRuntime implements DockerRuntime {
     container.exitCode = undefined;
     this.appendLog(container, `starting ${container.name}`);
     this.appendLog(container, `listening on container port ${container.spec.ports[0]?.containerPort ?? 80}`);
+    await this.listen(container);
     this.save();
+  }
+
+  /** Bind a tiny HTTP responder on every published host port (stands in for the app process). */
+  private async listen(container: SimContainer): Promise<void> {
+    for (const port of container.spec.ports) {
+      const key = `${container.id}:${port.hostPort}`;
+      if (this.listeners.has(key)) continue;
+      const server = http.createServer((request, response) => {
+        const url = request.url ?? '/';
+        if (url.startsWith('/health') || url === '/' || url.startsWith('/healthz')) {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ status: 'ok', container: container.name, image: container.image }));
+          return;
+        }
+        response.writeHead(404, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'not found' }));
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port.hostPort, '127.0.0.1', () => resolve());
+      });
+      this.listeners.set(key, server);
+    }
+  }
+
+  private unlisten(containerId: string): void {
+    for (const [key, server] of [...this.listeners.entries()]) {
+      if (!key.startsWith(`${containerId}:`)) continue;
+      server.close();
+      this.listeners.delete(key);
+    }
+  }
+
+  /** Close every simulated port listener (daemon shutdown / test teardown). */
+  close(): void {
+    for (const server of this.listeners.values()) server.close();
+    this.listeners.clear();
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = undefined;
+    }
   }
 
   async stopContainer(id: string): Promise<void> {
@@ -247,6 +297,7 @@ export class SimulatedDockerRuntime implements DockerRuntime {
     container.status = 'Exited (0)';
     container.finishedAt = new Date().toISOString();
     container.exitCode = 0;
+    this.unlisten(container.id);
     this.appendLog(container, `container ${container.name} stopped`);
     this.save();
   }
@@ -262,6 +313,7 @@ export class SimulatedDockerRuntime implements DockerRuntime {
     if (container.state === 'running' && !options.force) {
       throw new Error(`container ${container.name} is running; stop it first or force`);
     }
+    this.unlisten(container.id);
     this.state.containers = this.state.containers.filter((candidate) => candidate.id !== container.id);
     delete this.state.logs[container.id];
     this.followers.delete(container.id);

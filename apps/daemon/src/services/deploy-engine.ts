@@ -253,6 +253,7 @@ export class DeployEngine {
       triggeredBy: actor,
       branch: input.branch ?? app.branch,
       startedAt: nowIso(),
+      ...(input.commit ? { commit: input.commit } : {}),
       ...(previous ? { previousDeploymentId: previous.id } : {}),
     };
     const created = this.deps.deployments.create(deployment);

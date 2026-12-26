@@ -216,6 +216,19 @@ export class DockerodeRuntime implements DockerRuntime {
         restartPolicy: String(hostConfig.RestartPolicy?.Name ?? 'no'),
         env: (config.Env ?? []) as string[],
         healthStatus: state.Health?.Status as string | undefined,
+        ...(hostConfig.LogConfig?.Type
+          ? {
+              logConfig: {
+                driver: String(hostConfig.LogConfig.Type),
+                ...(hostConfig.LogConfig.Config?.['max-size']
+                  ? { maxSize: String(hostConfig.LogConfig.Config['max-size']) }
+                  : {}),
+                ...(hostConfig.LogConfig.Config?.['max-file']
+                  ? { maxFiles: Number(hostConfig.LogConfig.Config['max-file']) }
+                  : {}),
+              },
+            }
+          : {}),
       };
       if (detail.labels['pulldeck.app']) detail.appId = detail.labels['pulldeck.app'];
       if (config.Cmd) detail.command = (config.Cmd as string[]).join(' ');

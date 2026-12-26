@@ -345,9 +345,10 @@ export class ConfigCenterService {
           values[entryKey] = entryValue;
           sources[entryKey] = `group:${whole.key}`;
         }
+        // The env key itself is also attributable to the group (impact analysis uses this).
+        if (!wanted || wanted.has(envKey)) sources[envKey] = `group:${whole.key}`;
         continue;
       }
-      if (whole && whole.kind === 'group') continue;
 
       const refs = parseRefs(raw);
       if (refs.length === 0) {

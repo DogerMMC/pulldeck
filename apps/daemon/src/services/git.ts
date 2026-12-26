@@ -37,7 +37,7 @@ export class GitService {
 
   /** Resolve the current SHA of `branch` on the remote without cloning. */
   async lsRemote(repoUrl: string, branch: string): Promise<RemoteRef | undefined> {
-    const git = simpleGit({ timeout: { block: 15_000 } });
+    const git = simpleGit({ timeout: { block: 8_000 } });
     try {
       const output = await git.listRemote(['--heads', repoUrl, branch]);
       const line = output
