@@ -7,7 +7,9 @@
 FROM node:20-alpine AS build
 WORKDIR /src
 
-RUN corepack enable
+# build toolchain for better-sqlite3 (node-gyp) — the native addon is required at runtime
+RUN apk add --no-cache python3 make g++ \
+ && corepack enable
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
 COPY packages/shared/package.json packages/shared/
 COPY apps/daemon/package.json apps/daemon/
@@ -27,14 +29,19 @@ RUN pnpm --filter @pulldeck/shared build \
 
 # Strip dev dependencies in the SAME stage so the runtime image needs no network.
 # The pnpm store is already warm, so this only unlinks dev packages.
-RUN pnpm install --prod --frozen-lockfile --ignore-scripts
+# better-sqlite3: compile the native addon against the Node headers bundled in the
+# base image (npm_config_nodedir) — no network / prebuild download needed.
+RUN pnpm install --prod --frozen-lockfile --ignore-scripts --prefer-offline \
+ && cd apps/daemon && npm_config_nodedir=/usr/local pnpm rebuild better-sqlite3 \
+ && cd /src && node -e "require('./apps/daemon/node_modules/better-sqlite3'); console.log('better-sqlite3 ok')"
 
 # ---------- stage 2: runtime ----------
 FROM node:20-alpine AS runtime
 WORKDIR /app
 
 # docker CLI: build / push / volume backup helper containers run through it
-RUN apk add --no-cache docker-cli docker-cli-buildx tini
+# git + openssh-client: simple-git ls-remote / clone / fetch (build mode, auto-pull polling)
+RUN apk add --no-cache docker-cli docker-cli-buildx tini git openssh-client
 
 ENV NODE_ENV=production \
     PULLDECK_DATA_DIR=/data \
